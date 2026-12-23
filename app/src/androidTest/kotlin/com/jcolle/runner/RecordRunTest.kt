@@ -2,10 +2,13 @@ package com.jcolle.runner
 
 import android.Manifest
 import android.graphics.Bitmap
+import android.graphics.RectF
 import android.location.Location
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -18,11 +21,14 @@ import androidx.test.rule.GrantPermissionRule
 import com.jcolle.runner.core.RunSource
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.maplibre.android.maps.MapView
 import java.io.File
+import kotlin.math.abs
 
 /** Records a run from start to finish on a real Android system, with made-up GPS positions. */
 @RunWith(AndroidJUnit4::class)
@@ -84,6 +90,33 @@ class RecordRunTest {
     private fun waitFor(text: String) =
         compose.waitUntil(15_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
+    /** Fails unless a map is zoomed in on the run and has its line on screen. */
+    private fun assertMapShowsTheRun() {
+        var seen = "no map"
+        val deadline = SystemClock.elapsedRealtime() + 60_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            letAppRun(1000)
+            var shown = false
+            instrumentation.runOnMainSync {
+                findMap(compose.activity.window.decorView)?.getMapAsync { map ->
+                    val camera = map.cameraPosition
+                    val lines = map.queryRenderedFeatures(RectF(0f, 0f, map.width, map.height), "track-line")
+                    seen = "zoom ${camera.zoom} at ${camera.target}, ${lines.size} lines"
+                    shown = camera.zoom > 13 && lines.isNotEmpty() &&
+                        abs(camera.target!!.latitude - 51.5074) < 0.01 && abs(camera.target!!.longitude + 0.1657) < 0.01
+                }
+            }
+            if (shown) return
+        }
+        fail("The map doesn't show the run: $seen")
+    }
+
+    private fun findMap(view: View): MapView? = when (view) {
+        is MapView -> view
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findMap(view.getChildAt(it)) }
+        else -> null
+    }
+
     private fun screenshot(name: String) {
         val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
@@ -94,7 +127,7 @@ class RecordRunTest {
         compose.onNodeWithText("Start run").performClick()
         waitFor("Pause")
         for (i in 0..20) moveTo(i * 4.0)
-        letAppRun(5000)
+        assertMapShowsTheRun()
         screenshot("1-recording")
 
         compose.onNodeWithText("Pause").performClick()
@@ -110,7 +143,7 @@ class RecordRunTest {
         compose.onNodeWithText("Save run").performClick()
 
         waitFor("Splits")
-        letAppRun(10_000)
+        assertMapShowsTheRun()
         screenshot("2-finished-run")
         val run = app.store.list().single()
         assertEquals(RunSource.GPS, run.source)
