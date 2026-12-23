@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.location.LocationManager
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.AndroidViewModel
@@ -190,7 +191,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 withTimeoutOrNull(20_000) {
                     suspendCancellableCoroutine { continuation ->
                         LocationManagerCompat.getCurrentLocation(
-                            manager, provider, null as android.os.CancellationSignal?, app.mainExecutor,
+                            manager, provider, null as android.os.CancellationSignal?, ContextCompat.getMainExecutor(app),
                         ) { if (continuation.isActive) continuation.resume(it) }
                     }
                 }
