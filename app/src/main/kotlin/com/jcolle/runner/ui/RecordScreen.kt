@@ -17,12 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +53,7 @@ fun RecordScreen(model: AppViewModel) {
     val unit by model.settings.unit.collectAsStateWithLifecycle()
     val planned by model.plannedRoute.collectAsStateWithLifecycle()
     var allowed by remember { mutableStateOf(hasPreciseLocation(context)) }
+    var recentre by remember { mutableIntStateOf(0) }
     var confirmFinish by remember { mutableStateOf(false) }
 
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -68,8 +71,15 @@ fun RecordScreen(model: AppViewModel) {
                 track = live.segments,
                 planned = planned?.points.orEmpty(),
                 followMe = allowed,
+                recentre = recentre,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (allowed) {
+                FilledTonalButton(
+                    onClick = { recentre++ },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                ) { Text("Centre on me") }
+            }
             planned?.let { route ->
                 Card(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
                     Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {

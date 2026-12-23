@@ -1,6 +1,7 @@
 package com.jcolle.runner.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -16,10 +17,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jcolle.runner.core.LatLon
+import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.LocationComponentOptions
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
@@ -36,16 +40,17 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
-import org.maplibre.android.geometry.LatLng
 
 /** Map data comes from OpenStreetMap, served by OpenFreeMap, which needs no account or key. */
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 private const val TRACK = "track"
 private const val PLANNED = "planned"
+private const val FOLLOW_ZOOM = 16.0
 
 /**
  * A map with the [track] in orange and a [planned] route in blue under it. With [followMe] it
- * stays on the phone's position; otherwise it zooms to fit whatever lines it has.
+ * stays on the phone's position until the user drags the map, and goes back to it when [recentre]
+ * changes. Otherwise it zooms to fit whatever lines it has.
  */
 @Composable
 fun TrackMap(
@@ -53,6 +58,7 @@ fun TrackMap(
     modifier: Modifier = Modifier,
     planned: List<LatLon> = emptyList(),
     followMe: Boolean = false,
+    recentre: Int = 0,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -100,7 +106,7 @@ fun TrackMap(
     LaunchedEffect(ready, planned) {
         ready?.second?.getSourceAs<GeoJsonSource>(PLANNED)?.setGeoJson(lines(listOf(planned)))
     }
-    LaunchedEffect(ready, followMe) {
+    LaunchedEffect(ready, followMe, recentre) {
         val (map, style) = ready ?: return@LaunchedEffect
         if (followMe) follow(map, style, context)
     }
@@ -131,11 +137,21 @@ private fun fit(map: MapLibreMap, points: List<LatLon>) {
 }
 
 @SuppressLint("MissingPermission")
-private fun follow(map: MapLibreMap, style: Style, context: android.content.Context) {
-    map.locationComponent.apply {
-        activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
-        isLocationComponentEnabled = true
-        renderMode = RenderMode.COMPASS
-        setCameraMode(CameraMode.TRACKING, 750L, 16.0, null, null, null)
+private suspend fun follow(map: MapLibreMap, style: Style, context: Context) {
+    val component = map.locationComponent
+    if (!component.isLocationComponentActivated) {
+        val look = LocationComponentOptions.builder(context)
+            .foregroundTintColor(Color.parseColor("#2F6FED"))
+            .backgroundTintColor(Color.WHITE)
+            .accuracyColor(Color.parseColor("#2F6FED"))
+            .build()
+        component.activateLocationComponent(
+            LocationComponentActivationOptions.builder(context, style).locationComponentOptions(look).build(),
+        )
+        component.renderMode = RenderMode.NORMAL
     }
+    component.isLocationComponentEnabled = true
+    // MapLibre ignores the zoom if it doesn't have a position yet, and the whole world stays in view.
+    while (component.lastKnownLocation == null) delay(500)
+    component.setCameraMode(CameraMode.TRACKING, 750L, FOLLOW_ZOOM, null, null, null)
 }
