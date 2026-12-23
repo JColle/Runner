@@ -40,7 +40,7 @@ fun SettingsScreen(model: AppViewModel) {
             FilterChip(unit == DistanceUnit.MILE, { model.settings.setUnit(DistanceUnit.MILE) }, { Text("Miles") })
         }
         Text("Route suggestions", style = MaterialTheme.typography.titleMedium)
-        Text("Create a free HeiGIT account, copy the key from its dashboard, and paste it here. When you ask for routes, your current position is sent to openrouteservice. Your runs stay on this phone.")
+        Text("Create a free HeiGIT account, copy the key from its dashboard, and paste it here. When you ask for routes, your current position is sent to openrouteservice. Your runs are kept on this phone, and in its Android backup if you have that on.")
         TextButton(onClick = { links.openUri("https://account.heigit.org/signup") }) { Text("Get a free key") }
         OutlinedTextField(
             value = key,

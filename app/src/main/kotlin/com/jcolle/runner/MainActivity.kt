@@ -46,9 +46,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val colors = if (isSystemInDarkTheme()) {
-                darkColorScheme(primary = Color(0xFFFF8A65), onPrimary = Color(0xFF3B0A00))
+                darkColorScheme(primary = Color(0xFFFF8A65), onPrimary = Color(0xFF3B0A00), secondaryContainer = Color(0xFF5D2A1B))
             } else {
-                lightColorScheme(primary = Color(0xFFB93A14), onPrimary = Color.White)
+                lightColorScheme(primary = Color(0xFFB93A14), onPrimary = Color.White, secondaryContainer = Color(0xFFFFDBCF))
             }
             MaterialTheme(colorScheme = colors) { RunnerScreen() }
         }

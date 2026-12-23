@@ -7,7 +7,7 @@ A personal Android app for tracking runs, in place of Strava.
 - Suggests loops of a chosen length from where you are, with ground you haven't run before first
 - Imports GPX and TCX files, such as the ones Huawei Health exports
 
-Runs are stored on the phone. Asking for routes sends your current position to
+Runs are stored on the phone, and in its Android backup if that is on. Asking for routes sends your current position to
 [openrouteservice](https://openrouteservice.org), which needs a free key from a
 [HeiGIT account](https://account.heigit.org/signup). The key goes in the app's Settings, never in this repository.
 

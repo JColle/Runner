@@ -69,7 +69,16 @@ class RecordRunTest {
                 elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
             },
         )
-        SystemClock.sleep(1000)
+        letAppRun(1000)
+    }
+
+    /** A plain sleep would freeze the screen, because Compose tests hold the frame clock. */
+    private fun letAppRun(ms: Long) {
+        val end = SystemClock.elapsedRealtime() + ms
+        while (SystemClock.elapsedRealtime() < end) {
+            compose.waitForIdle()
+            SystemClock.sleep(50)
+        }
     }
 
     private fun waitFor(text: String) =
@@ -85,6 +94,7 @@ class RecordRunTest {
         compose.onNodeWithText("Start run").performClick()
         waitFor("Pause")
         for (i in 0..20) moveTo(i * 4.0)
+        letAppRun(5000)
         screenshot("1-recording")
 
         compose.onNodeWithText("Pause").performClick()
@@ -100,7 +110,7 @@ class RecordRunTest {
         compose.onNodeWithText("Save run").performClick()
 
         waitFor("Splits")
-        SystemClock.sleep(5000)
+        letAppRun(10_000)
         screenshot("2-finished-run")
         val run = app.store.list().single()
         assertEquals(RunSource.GPS, run.source)
