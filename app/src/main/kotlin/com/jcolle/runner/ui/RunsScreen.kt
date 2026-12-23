@@ -66,7 +66,7 @@ internal fun formatDate(ms: Long): String =
         .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
 @Composable
-fun RunsScreen(model: AppViewModel) {
+fun RunsScreen(model: AppViewModel, onOpenSettings: () -> Unit) {
     val runs by model.runs.collectAsStateWithLifecycle()
     val unit by model.settings.unit.collectAsStateWithLifecycle()
     // Huawei and others give GPX and TCX files all sorts of types, so allow any file.
@@ -76,8 +76,7 @@ fun RunsScreen(model: AppViewModel) {
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Your runs", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            ScreenHeader("Your runs", onOpenSettings) {
                 OutlinedButton(onClick = { picker.launch("*/*") }) { Text("Import") }
             }
         }
@@ -100,17 +99,18 @@ private fun Weeks(weeks: List<WeekTotal>, unit: DistanceUnit) {
                 Stat("Time", formatDuration(thisWeek.durationMs), Modifier.weight(1f))
                 Stat("Runs", thisWeek.runs.toString(), Modifier.weight(0.6f))
             }
-            WeekBars(
+            Bars(
                 weeks.map { it.distanceM },
+                "Last ${weeks.size} weeks",
                 "Distance in the last ${weeks.size} weeks: " + weeks.joinToString { unit.distance(it.distanceM) },
             )
         }
     }
 }
 
-/** One bar for each week, with this week last and highlighted. */
+/** One bar for each value, with the newest last and highlighted. */
 @Composable
-internal fun WeekBars(values: List<Double>, description: String) {
+internal fun Bars(values: List<Double>, caption: String, description: String) {
     val longest = values.max().coerceAtLeast(1.0)
     Row(
         Modifier.fillMaxWidth().height(64.dp).clearAndSetSemantics { contentDescription = description },
@@ -129,7 +129,7 @@ internal fun WeekBars(values: List<Double>, description: String) {
             )
         }
     }
-    Text("Last ${values.size} weeks", style = MaterialTheme.typography.bodySmall)
+    Text(caption, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

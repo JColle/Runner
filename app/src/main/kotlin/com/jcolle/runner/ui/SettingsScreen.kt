@@ -1,5 +1,6 @@
 package com.jcolle.runner.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,13 +9,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -25,7 +31,8 @@ import com.jcolle.runner.core.DistanceUnit
 import com.jcolle.runner.core.WeightUnit
 
 @Composable
-fun SettingsScreen(model: AppViewModel) {
+fun SettingsScreen(model: AppViewModel, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
     val unit by model.settings.unit.collectAsStateWithLifecycle()
     val key by model.settings.routeKey.collectAsStateWithLifecycle()
     val weightUnit by model.settings.weightUnit.collectAsStateWithLifecycle()
@@ -36,7 +43,10 @@ fun SettingsScreen(model: AppViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            Text("Settings", style = MaterialTheme.typography.headlineSmall)
+        }
         Text("Distance", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(unit == DistanceUnit.KM, { model.settings.setUnit(DistanceUnit.KM) }, { Text("Kilometres") })

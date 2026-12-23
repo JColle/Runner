@@ -6,6 +6,7 @@ A personal Android app for tracking runs, in place of Strava.
 - Keeps a history with pace, splits, climb and weekly totals
 - Suggests loops of a chosen length from where you are, with ground you haven't run before first
 - Shows your Hevy workouts with weekly volume (needs a Hevy Pro API key)
+- Shows steps, and meals from MyFitnessPal, through Android's Health Connect
 - Imports GPX and TCX files, such as the ones Huawei Health exports
 
 Runs are stored on the phone, and in its Android backup if that is on. Asking for routes sends your current position to

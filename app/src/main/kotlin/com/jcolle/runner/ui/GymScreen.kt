@@ -20,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,8 +44,7 @@ fun GymScreen(model: AppViewModel, onOpenSettings: () -> Unit) {
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Your gym workouts", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            ScreenHeader("Your gym workouts", onOpenSettings) {
                 if (key.isNotBlank()) {
                     OutlinedButton(onClick = model::syncGym, enabled = !gym.syncing) {
                         Text(if (gym.syncing) "Syncing…" else "Sync")
@@ -72,8 +70,9 @@ fun GymScreen(model: AppViewModel, onOpenSettings: () -> Unit) {
                             Stat("Lifted this week", weightUnit.total(weeks.last().volumeKg), Modifier.weight(1f))
                             Stat("Workouts", weeks.last().workouts.toString(), Modifier.weight(1f))
                         }
-                        WeekBars(
+                        Bars(
                             weeks.map { it.volumeKg },
+                            "Last ${weeks.size} weeks",
                             "Weight lifted in the last ${weeks.size} weeks: " + weeks.joinToString { weightUnit.total(it.volumeKg) },
                         )
                     }

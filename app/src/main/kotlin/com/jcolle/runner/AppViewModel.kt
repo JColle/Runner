@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.location.LocationManager
 import android.net.Uri
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.core.location.LocationManagerCompat
@@ -34,6 +35,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.time.Instant
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.random.Random
@@ -45,6 +47,16 @@ data class RouteSearch(
 )
 
 data class GymState(val workouts: List<GymWorkout> = emptyList(), val syncing: Boolean = false, val error: String? = null)
+
+data class HealthState(
+    /** Null until the first check is done. */
+    val availability: HealthData.Availability? = null,
+    val canReadSteps: Boolean = false,
+    val canReadMeals: Boolean = false,
+    val days: List<HealthDay> = emptyList(),
+    val meals: List<Meal> = emptyList(),
+    val error: String? = null,
+)
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as RunnerApp
@@ -69,6 +81,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _gym = MutableStateFlow(GymState())
     val gym: StateFlow<GymState> = _gym
+
+    val healthData = HealthData(application)
+    private val _health = MutableStateFlow(HealthState())
+    val health: StateFlow<HealthState> = _health
 
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
 
@@ -113,6 +129,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 _gym.value.copy(syncing = false, error = "Something went wrong while syncing with Hevy.")
             }
+        }
+    }
+
+    fun loadHealth() = viewModelScope.launch {
+        val availability = healthData.availability
+        if (availability != HealthData.Availability.READY) {
+            _health.value = HealthState(availability)
+            return@launch
+        }
+        _health.value = try {
+            val granted = healthData.granted()
+            val today = LocalDate.now()
+            HealthState(
+                availability = availability,
+                canReadSteps = HealthData.READ_STEPS in granted,
+                canReadMeals = HealthData.READ_NUTRITION in granted,
+                days = healthData.days(today, HEALTH_DAYS, granted),
+                meals = healthData.meals(today, granted),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("AppViewModel", "Could not read Health Connect", e)
+            _health.value.copy(availability = availability, error = "Health Connect couldn't be read. Try again in a moment.")
         }
     }
 
@@ -245,6 +285,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val MAX_FILE_BYTES = 25 * 1024 * 1024
+        const val HEALTH_DAYS = 7
         const val RECENT_MS = 2 * 60 * 1000L
     }
 }

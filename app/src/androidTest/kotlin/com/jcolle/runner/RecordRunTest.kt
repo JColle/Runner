@@ -50,6 +50,9 @@ class RecordRunTest {
     @Before fun fakeGps() {
         instrumentation.uiAutomation
             .executeShellCommand("appops set ${app.packageName} android:mock_location allow").close()
+        for (permission in HealthData.PERMISSIONS) {
+            instrumentation.uiAutomation.executeShellCommand("pm grant ${app.packageName} $permission").close()
+        }
         SystemClock.sleep(1000)
         locations.addTestProvider(
             LocationManager.GPS_PROVIDER, false, true, false, false, true, true, true,
@@ -157,6 +160,12 @@ class RecordRunTest {
         compose.onNodeWithText("Gym").performClick()
         waitFor("Your gym workouts")
         compose.onNodeWithText("Open Settings").assertIsDisplayed()
+
+        // Android 14 has Health Connect built in, so this reads the real thing, which is empty here.
+        compose.onNodeWithText("Health").performClick()
+        waitFor("Steps today")
+        waitFor("Eaten today")
+        compose.onNodeWithText("Allow access").assertDoesNotExist()
 
         compose.onNodeWithText("Routes").performClick()
         waitFor("New routes")

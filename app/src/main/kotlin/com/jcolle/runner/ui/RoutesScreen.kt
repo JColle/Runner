@@ -45,7 +45,7 @@ fun RoutesScreen(model: AppViewModel, onOpenSettings: () -> Unit, onRunRoute: ()
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("New routes", style = MaterialTheme.typography.headlineMedium)
+        ScreenHeader("New routes", onOpenSettings)
         if (key.isBlank()) {
             Text("Suggestions come from openrouteservice, which is free but needs its own key. Add yours in Settings to start.")
             Button(onClick = onOpenSettings) { Text("Open Settings") }
