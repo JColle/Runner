@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Runs are backed up. Settings are not, because they hold the route service key. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="runs/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="runs/" />
+    </device-transfer>
+</data-extraction-rules>
