@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.jcolle.runner.ui.GymScreen
 import com.jcolle.runner.ui.RecordScreen
 import com.jcolle.runner.ui.RoutesScreen
 import com.jcolle.runner.ui.RunDetailScreen
@@ -58,6 +60,7 @@ class MainActivity : ComponentActivity() {
 private enum class Tab(val label: String, val icon: ImageVector) {
     RECORD("Record", Icons.Filled.PlayArrow),
     RUNS("Runs", Icons.AutoMirrored.Filled.List),
+    GYM("Gym", Icons.Filled.Favorite),
     ROUTES("Routes", Icons.Filled.Place),
     SETTINGS("Settings", Icons.Filled.Settings),
 }
@@ -100,6 +103,7 @@ private fun RunnerScreen(model: AppViewModel = viewModel()) {
                 run != null -> RunDetailScreen(model, run)
                 tab == Tab.RECORD -> RecordScreen(model)
                 tab == Tab.RUNS -> RunsScreen(model)
+                tab == Tab.GYM -> GymScreen(model) { tab = Tab.SETTINGS }
                 tab == Tab.ROUTES -> RoutesScreen(model, { tab = Tab.SETTINGS }, { tab = Tab.RECORD })
                 else -> SettingsScreen(model)
             }

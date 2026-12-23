@@ -61,7 +61,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private fun formatDate(ms: Long): String =
+internal fun formatDate(ms: Long): String =
     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
         .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
@@ -93,7 +93,6 @@ fun RunsScreen(model: AppViewModel) {
 @Composable
 private fun Weeks(weeks: List<WeekTotal>, unit: DistanceUnit) {
     val thisWeek = weeks.last()
-    val longest = weeks.maxOf { it.distanceM }.coerceAtLeast(1.0)
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row {
@@ -101,27 +100,36 @@ private fun Weeks(weeks: List<WeekTotal>, unit: DistanceUnit) {
                 Stat("Time", formatDuration(thisWeek.durationMs), Modifier.weight(1f))
                 Stat("Runs", thisWeek.runs.toString(), Modifier.weight(0.6f))
             }
-            val description = "Distance in the last ${weeks.size} weeks: " + weeks.joinToString { unit.distance(it.distanceM) }
-            Row(
-                Modifier.fillMaxWidth().height(64.dp).clearAndSetSemantics { contentDescription = description },
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                weeks.forEach { week ->
-                    Box(
-                        Modifier.weight(1f)
-                            .fillMaxHeight((week.distanceM / longest).toFloat().coerceAtLeast(0.03f))
-                            .background(
-                                if (week === thisWeek) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
-                            ),
-                    )
-                }
-            }
-            Text("Last ${weeks.size} weeks", style = MaterialTheme.typography.bodySmall)
+            WeekBars(
+                weeks.map { it.distanceM },
+                "Distance in the last ${weeks.size} weeks: " + weeks.joinToString { unit.distance(it.distanceM) },
+            )
         }
     }
+}
+
+/** One bar for each week, with this week last and highlighted. */
+@Composable
+internal fun WeekBars(values: List<Double>, description: String) {
+    val longest = values.max().coerceAtLeast(1.0)
+    Row(
+        Modifier.fillMaxWidth().height(64.dp).clearAndSetSemantics { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        values.forEachIndexed { i, value ->
+            Box(
+                Modifier.weight(1f)
+                    .fillMaxHeight((value / longest).toFloat().coerceAtLeast(0.03f))
+                    .background(
+                        if (i == values.lastIndex) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
+                    ),
+            )
+        }
+    }
+    Text("Last ${values.size} weeks", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

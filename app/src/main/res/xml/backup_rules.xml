@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Runs are backed up. Settings are not, because they hold the route service key. -->
+<!-- Runs are backed up. Settings are not, because they hold your service keys. -->
 <full-backup-content>
     <include domain="file" path="runs/" />
 </full-backup-content>

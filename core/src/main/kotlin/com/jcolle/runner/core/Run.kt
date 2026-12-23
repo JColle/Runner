@@ -58,11 +58,13 @@ data class Run(val summary: RunSummary, val points: List<TrackPoint>) {
     }
 }
 
+/** The Monday of the week that [date] is in. */
+internal fun weekOf(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
 data class WeekTotal(val weekStart: LocalDate, val distanceM: Double, val durationMs: Long, val runs: Int)
 
 /** Totals for the last [weeks] weeks, oldest first. Weeks start on Monday and empty weeks stay in. */
 fun weeklyTotals(runs: List<RunSummary>, today: LocalDate, zone: ZoneId, weeks: Int = 8): List<WeekTotal> {
-    fun weekOf(date: LocalDate) = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     val byWeek = runs.groupBy { weekOf(Instant.ofEpochMilli(it.startMs).atZone(zone).toLocalDate()) }
     return (weeks - 1 downTo 0).map { back ->
         val start = weekOf(today).minusWeeks(back.toLong())

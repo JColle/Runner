@@ -22,11 +22,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jcolle.runner.AppViewModel
 import com.jcolle.runner.core.DistanceUnit
+import com.jcolle.runner.core.WeightUnit
 
 @Composable
 fun SettingsScreen(model: AppViewModel) {
     val unit by model.settings.unit.collectAsStateWithLifecycle()
     val key by model.settings.routeKey.collectAsStateWithLifecycle()
+    val weightUnit by model.settings.weightUnit.collectAsStateWithLifecycle()
+    val hevyKey by model.settings.hevyKey.collectAsStateWithLifecycle()
     val links = LocalUriHandler.current
 
     Column(
@@ -39,6 +42,22 @@ fun SettingsScreen(model: AppViewModel) {
             FilterChip(unit == DistanceUnit.KM, { model.settings.setUnit(DistanceUnit.KM) }, { Text("Kilometres") })
             FilterChip(unit == DistanceUnit.MILE, { model.settings.setUnit(DistanceUnit.MILE) }, { Text("Miles") })
         }
+        Text("Weight", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(weightUnit == WeightUnit.KG, { model.settings.setWeightUnit(WeightUnit.KG) }, { Text("Kilograms") })
+            FilterChip(weightUnit == WeightUnit.LB, { model.settings.setWeightUnit(WeightUnit.LB) }, { Text("Pounds") })
+        }
+        Text("Hevy", style = MaterialTheme.typography.titleMedium)
+        Text("With Hevy Pro you can create an API key on Hevy's website. Paste it here, then open the Gym tab to sync.")
+        TextButton(onClick = { links.openUri("https://hevy.com/settings?developer") }) { Text("Get your Hevy key") }
+        OutlinedTextField(
+            value = hevyKey,
+            onValueChange = model.settings::setHevyKey,
+            label = { Text("Hevy API key") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
         Text("Route suggestions", style = MaterialTheme.typography.titleMedium)
         Text("Create a free HeiGIT account, copy the key from its dashboard, and paste it here. When you ask for routes, your current position is sent to openrouteservice. Your runs are kept on this phone, and in its Android backup if you have that on.")
         TextButton(onClick = { links.openUri("https://account.heigit.org/signup") }) { Text("Get a free key") }

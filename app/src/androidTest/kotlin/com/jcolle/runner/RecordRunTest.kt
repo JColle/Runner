@@ -154,6 +154,10 @@ class RecordRunTest {
         compose.onNode(hasText("Last 8 weeks")).assertIsDisplayed()
         screenshot("3-runs")
 
+        compose.onNodeWithText("Gym").performClick()
+        waitFor("Your gym workouts")
+        compose.onNodeWithText("Open Settings").assertIsDisplayed()
+
         compose.onNodeWithText("Routes").performClick()
         waitFor("New routes")
         compose.onNodeWithText("Open Settings").performClick()

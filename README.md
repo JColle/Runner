@@ -5,11 +5,12 @@ A personal Android app for tracking runs, in place of Strava.
 - Records runs with GPS, also while the screen is off, and draws them on a map
 - Keeps a history with pace, splits, climb and weekly totals
 - Suggests loops of a chosen length from where you are, with ground you haven't run before first
+- Shows your Hevy workouts with weekly volume (needs a Hevy Pro API key)
 - Imports GPX and TCX files, such as the ones Huawei Health exports
 
 Runs are stored on the phone, and in its Android backup if that is on. Asking for routes sends your current position to
 [openrouteservice](https://openrouteservice.org), which needs a free key from a
-[HeiGIT account](https://account.heigit.org/signup). The key goes in the app's Settings, never in this repository.
+[HeiGIT account](https://account.heigit.org/signup). Both keys go in the app's Settings, never in this repository.
 
 ## Building
 

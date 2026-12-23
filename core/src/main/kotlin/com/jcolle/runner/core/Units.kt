@@ -21,6 +21,20 @@ enum class DistanceUnit(val meters: Double, val label: String) {
         if (this == MILE) "${(meters * 3.28084).roundToInt()} ft" else "${meters.roundToInt()} m"
 }
 
+enum class WeightUnit(val kg: Double, val label: String) {
+    KG(1.0, "kg"),
+    LB(0.45359237, "lb");
+
+    /** At most one decimal, so 62.5 kg stays exact and 60.0 kg shows as 60 kg. */
+    fun weight(kg: Double): String {
+        val tenths = (kg / this.kg * 10).roundToLong()
+        val number = if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+        return "$number $label"
+    }
+
+    fun total(kg: Double): String = String.format(Locale.US, "%,d %s", (kg / this.kg).roundToLong(), label)
+}
+
 fun formatDuration(ms: Long): String {
     val seconds = ms / 1000
     val h = seconds / 3600

@@ -9,6 +9,9 @@ import androidx.core.content.getSystemService
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.jcolle.runner.core.GymWorkout
+import com.jcolle.runner.core.HevyClient
+import com.jcolle.runner.core.HevyException
 import com.jcolle.runner.core.LatLon
 import com.jcolle.runner.core.RecorderState
 import com.jcolle.runner.core.RouteException
@@ -30,6 +33,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.random.Random
@@ -39,6 +43,8 @@ data class RouteSearch(
     val routes: List<SuggestedRoute> = emptyList(),
     val error: String? = null,
 )
+
+data class GymState(val workouts: List<GymWorkout> = emptyList(), val syncing: Boolean = false, val error: String? = null)
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as RunnerApp
@@ -60,6 +66,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
+
+    private val _gym = MutableStateFlow(GymState())
+    val gym: StateFlow<GymState> = _gym
 
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
 
@@ -83,6 +92,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _openRun.value = run
                     refresh()
                 }
+            }
+        }
+    }
+
+    /** Shows the saved workouts at once, then brings in what changed in Hevy. */
+    fun syncGym() {
+        if (_gym.value.syncing) return
+        val key = settings.hevyKey.value
+        _gym.value = _gym.value.copy(syncing = key.isNotBlank(), error = null)
+        viewModelScope.launch {
+            _gym.value = _gym.value.copy(workouts = withContext(Dispatchers.IO) { app.gym.workouts() })
+            if (key.isBlank()) return@launch
+            _gym.value = try {
+                GymState(withContext(Dispatchers.IO) { app.gym.sync(HevyClient(http, key), Instant.now()) })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HevyException) {
+                _gym.value.copy(syncing = false, error = e.message)
+            } catch (e: Exception) {
+                _gym.value.copy(syncing = false, error = "Something went wrong while syncing with Hevy.")
             }
         }
     }
