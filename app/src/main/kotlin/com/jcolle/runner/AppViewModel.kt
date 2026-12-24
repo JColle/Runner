@@ -21,12 +21,15 @@ import com.jcolle.runner.core.HevyClient
 import com.jcolle.runner.core.HevyException
 import com.jcolle.runner.core.LatLon
 import com.jcolle.runner.core.RecorderState
+import com.jcolle.runner.core.RouteDraft
 import com.jcolle.runner.core.RouteException
-import com.jcolle.runner.core.RouteSuggester
+import com.jcolle.runner.core.RouteLeg
+import com.jcolle.runner.core.RouteService
 import com.jcolle.runner.core.Run
 import com.jcolle.runner.core.RunReview
 import com.jcolle.runner.core.RunSource
 import com.jcolle.runner.core.RunSummary
+import com.jcolle.runner.core.SavedRoute
 import com.jcolle.runner.core.SuggestedRoute
 import com.jcolle.runner.core.TrackFileException
 import com.jcolle.runner.core.TrackFileParser
@@ -35,10 +38,15 @@ import com.jcolle.runner.core.toLatLon
 import com.jcolle.runner.ui.RouteImages
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -55,6 +63,9 @@ data class RouteSearch(
     val routes: List<SuggestedRoute> = emptyList(),
     val error: String? = null,
 )
+
+/** The route being drawn. [loading] is true while the way to the last tap is being looked up. */
+data class DrawState(val draft: RouteDraft = RouteDraft(), val loading: Boolean = false)
 
 data class GymState(val workouts: List<GymWorkout> = emptyList(), val syncing: Boolean = false, val error: String? = null)
 
@@ -93,6 +104,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _search = MutableStateFlow(RouteSearch())
     val search: StateFlow<RouteSearch> = _search
 
+    private val _draw = MutableStateFlow(DrawState())
+    val draw: StateFlow<DrawState> = _draw
+
+    /** Quick taps wait for each other here, because each leg starts where the last one ended. */
+    private val drawing = Mutex()
+    private val drawJobs = SupervisorJob(viewModelScope.coroutineContext[Job])
+
+    private val _savedRoutes = MutableStateFlow<List<SavedRoute>>(emptyList())
+    val savedRoutes: StateFlow<List<SavedRoute>> = _savedRoutes
+
     val plannedRoute: StateFlow<SuggestedRoute?> = app.plannedRoute
 
     private val _message = MutableStateFlow<String?>(null)
@@ -121,6 +142,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
 
     init {
+        viewModelScope.launch { _savedRoutes.value = withContext(Dispatchers.IO) { app.routes.list() } }
         viewModelScope.launch {
             if (RecordingService.live.value.state == RecorderState.IDLE) {
                 val recovered = withContext(Dispatchers.IO) { store.recoverUnfinished() }
@@ -271,6 +293,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun planSaved(route: SavedRoute) = plan(SuggestedRoute(route.points, route.distanceM, route.ascentM, newShare = 0.0))
+
     fun closeRun() {
         _openRun.value = null
     }
@@ -343,7 +367,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val past = store.list().mapNotNull { summary ->
                         runCatching { store.load(summary.id) }.getOrNull()?.points?.map { it.toLatLon() }
                     }
-                    RouteSuggester(http, settings.routeKey.value)
+                    RouteService(http, settings.routeKey.value)
                         .suggest(start, distanceM, Random.nextInt(0, 100_000), VisitedGround(past))
                 }
                 RouteSearch(routes = routes)
@@ -378,6 +402,65 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             location?.let { LatLon(it.latitude, it.longitude) }
         } catch (e: SecurityException) {
             null
+        }
+    }
+
+    /** Adds a tap to the drawn route: along paths, or in a straight line when [followPaths] is off. */
+    fun drawTo(place: LatLon, followPaths: Boolean) {
+        viewModelScope.launch(drawJobs) {
+            drawing.withLock {
+                val draft = _draw.value.draft
+                val from = draft.stops.lastOrNull()
+                if (from == null) {
+                    _draw.value = DrawState(draft.start(place))
+                    return@withLock
+                }
+                _draw.value = DrawState(draft, loading = true)
+                val leg = try {
+                    if (!followPaths) RouteLeg.straight(from, place)
+                    else withContext(Dispatchers.IO) { RouteService(http, settings.routeKey.value).between(from, place) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _message.value = (e as? RouteException)?.message ?: "Something went wrong while drawing the route."
+                    null
+                }
+                _draw.value = DrawState(if (leg == null) draft else draft.plus(leg))
+            }
+        }
+    }
+
+    fun undoDrawing() {
+        // While a leg is being looked up, that's the one to take back.
+        val waiting = _draw.value.loading
+        drawJobs.cancelChildren()
+        _draw.update { DrawState(if (waiting) it.draft else it.draft.undo()) }
+    }
+
+    fun clearDrawing() {
+        drawJobs.cancelChildren()
+        _draw.value = DrawState()
+    }
+
+    fun saveRoute(name: String, points: List<LatLon>, distanceM: Double, ascentM: Double?) = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        val route = SavedRoute("route-$now", name.trim().ifEmpty { "My route" }, now, points, distanceM, ascentM)
+        _message.value = try {
+            _savedRoutes.value = withContext(Dispatchers.IO) {
+                app.routes.save(route)
+                app.routes.list()
+            }
+            "Saved to your routes."
+        } catch (e: java.io.IOException) {
+            "The route couldn't be saved."
+        }
+    }
+
+    fun deleteRoute(id: String) = viewModelScope.launch {
+        _savedRoutes.value = withContext(Dispatchers.IO) {
+            app.routes.delete(id)
+            RouteImages.delete(app, id)
+            app.routes.list()
         }
     }
 

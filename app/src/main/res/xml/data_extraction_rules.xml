@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Runs are backed up. Settings are not, because they hold your service keys. -->
+<!-- Runs and routes are backed up. Settings are not, because they hold your service keys. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="runs/" />
+        <include domain="file" path="routes/" />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="runs/" />
+        <include domain="file" path="routes/" />
     </device-transfer>
 </data-extraction-rules>

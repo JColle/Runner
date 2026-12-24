@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -33,8 +34,13 @@ import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
@@ -54,13 +60,15 @@ internal const val TRACK = "track"
 internal const val TRACK_COLOR = "#FF6B3D"
 private const val PLANNED_COLOR = "#5B9BFF"
 private const val PLANNED = "planned"
+private const val STOPS = "stops"
 private const val FOLLOW_ZOOM = 16.0
 private const val MIN_SPAN = 0.002
 
 /**
  * A dark map with the [track] in orange and a [planned] route in blue under it. With [followMe] it
  * stays on the phone's position until the user drags the map, and goes back to it when [recentre]
- * changes. Otherwise it zooms to fit whatever lines it has.
+ * changes. Otherwise it zooms to fit whatever lines it has. With [onTap] the map can be drawn on: it
+ * reports taps, marks the [stops], and holds still while the lines change.
  */
 @Composable
 fun TrackMap(
@@ -69,6 +77,8 @@ fun TrackMap(
     planned: List<LatLon> = emptyList(),
     followMe: Boolean = false,
     recentre: Int = 0,
+    stops: List<LatLon> = emptyList(),
+    onTap: ((LatLon) -> Unit)? = null,
 ) {
     if (LocalInspectionMode.current) {
         Box(modifier.background(ComposeColor(0xFF17181C)))
@@ -80,6 +90,7 @@ fun TrackMap(
         MapLibre.getInstance(context.applicationContext)
         MapView(context).apply { onCreate(null) }
     }
+    val currentOnTap by rememberUpdatedState(onTap)
     var ready by remember { mutableStateOf<Pair<MapLibreMap, Style>?>(null) }
 
     DisposableEffect(lifecycle, mapView) {
@@ -100,8 +111,21 @@ fun TrackMap(
                     .withSource(GeoJsonSource(PLANNED))
                     .withSource(GeoJsonSource(TRACK))
                     .withLayer(line(PLANNED, PLANNED_COLOR, 6f))
-                    .withLayer(line(TRACK, TRACK_COLOR, 5f)),
+                    .withLayer(line(TRACK, TRACK_COLOR, 5f))
+                    .withSource(GeoJsonSource(STOPS))
+                    .withLayer(
+                        CircleLayer("$STOPS-circle", STOPS).withProperties(
+                            circleRadius(6f),
+                            circleColor(Color.WHITE),
+                            circleStrokeWidth(3f),
+                            circleStrokeColor(Color.parseColor(PLANNED_COLOR)),
+                        ),
+                    ),
             ) { style -> ready = map to style }
+            map.addOnMapClickListener { place ->
+                currentOnTap?.invoke(LatLon(place.latitude, place.longitude))
+                currentOnTap != null
+            }
         }
         onDispose {
             lifecycle.removeObserver(observer)
@@ -120,11 +144,16 @@ fun TrackMap(
     LaunchedEffect(ready, planned) {
         ready?.second?.getSourceAs<GeoJsonSource>(PLANNED)?.setGeoJson(lines(listOf(planned)))
     }
+    LaunchedEffect(ready, stops) {
+        ready?.second?.getSourceAs<GeoJsonSource>(STOPS)?.setGeoJson(
+            FeatureCollection.fromFeatures(stops.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }),
+        )
+    }
     LaunchedEffect(ready, followMe, recentre) {
         val (map, style) = ready ?: return@LaunchedEffect
         if (followMe) follow(map, style, context)
     }
-    if (!followMe) {
+    if (!followMe && onTap == null) {
         LaunchedEffect(ready, track, planned) {
             ready?.first?.let { fit(it, track.flatten() + planned) }
         }

@@ -9,9 +9,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-class RouteSuggesterTest {
+class RouteServiceTest {
     private val server = MockWebServer().apply { start() }
-    private val suggester = RouteSuggester(OkHttpClient(), "secret", server.url("/ors/"))
+    private val service = RouteService(OkHttpClient(), "secret", server.url("/ors/"))
     private val home = LatLon(51.5, -0.1)
 
     @AfterTest fun stop() = server.shutdown()
@@ -29,7 +29,7 @@ class RouteSuggesterTest {
         server.enqueue(loop(*fresh))
         val visited = VisitedGround(listOf(known.map { LatLon(it.second, it.first) }))
 
-        val routes = suggester.suggest(home, 5000.0, seed = 7, visited)
+        val routes = service.suggest(home, 5000.0, seed = 7, visited)
 
         assertEquals(2, routes.size)
         assertEquals(51.5, routes[0].points[1].lat)
@@ -48,7 +48,15 @@ class RouteSuggesterTest {
 
     @Test fun `says when the key is wrong`() {
         repeat(3) { server.enqueue(MockResponse().setResponseCode(403)) }
-        val error = assertFailsWith<RouteException> { suggester.suggest(home, 5000.0, 1, VisitedGround()) }
+        val error = assertFailsWith<RouteException> { service.suggest(home, 5000.0, 1, VisitedGround()) }
         assertTrue("key" in error.message!!)
+    }
+
+    @Test fun `finds the way between two places`() {
+        server.enqueue(loop(-0.1 to 51.5, -0.1 to 51.51))
+        val leg = service.between(home, LatLon(51.51, -0.1))
+        assertEquals(1112.0, leg.distanceM, 1.0)
+        assertEquals(42.5, leg.ascentM)
+        assertEquals("""{"coordinates":[[-0.1,51.5],[-0.1,51.51]],"elevation":true}""", server.takeRequest().body.readUtf8())
     }
 }

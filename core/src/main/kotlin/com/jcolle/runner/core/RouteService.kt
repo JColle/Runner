@@ -33,16 +33,16 @@ data class SuggestedRoute(
 
 class RouteException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-/**
- * Asks openrouteservice (run by HeiGIT, free key) for loops that start and end at one place, and
- * puts the ones with the most new ground first.
- */
-class RouteSuggester(
+/** Asks openrouteservice (run by HeiGIT, free key) for routes on foot. Calls block. */
+class RouteService(
     private val http: OkHttpClient,
     private val apiKey: String,
     private val baseUrl: HttpUrl = "https://api.heigit.org/openrouteservice/".toHttpUrl(),
 ) {
-    /** Blocking. [seed] picks which loops come back, so a new seed gives new suggestions. */
+    /**
+     * Loops that start and end at one place, with the most new ground first. [seed] picks which
+     * loops come back, so a new seed gives new suggestions.
+     */
     fun suggest(start: LatLon, distanceM: Double, seed: Int, visited: VisitedGround, count: Int = 3): List<SuggestedRoute> {
         val routes = mutableListOf<SuggestedRoute>()
         var failure: RouteException? = null
@@ -75,6 +75,25 @@ class RouteSuggester(
                 }
             }
         }
+        val path = ask(body, notFound = "The route service couldn't find a loop here")
+        return SuggestedRoute(path.points, path.distanceM, path.ascentM, visited.newShareOf(path.points))
+    }
+
+    /** The way on foot from one place to another. */
+    fun between(from: LatLon, to: LatLon): RouteLeg {
+        val body = buildJsonObject {
+            putJsonArray("coordinates") {
+                for (place in listOf(from, to)) addJsonArray {
+                    add(place.lon)
+                    add(place.lat)
+                }
+            }
+            put("elevation", true)
+        }
+        return ask(body, notFound = "There's no path to that spot. Try closer to a street or path")
+    }
+
+    private fun ask(body: JsonObject, notFound: String): RouteLeg {
         val request = Request.Builder()
             .url(baseUrl.newBuilder().addPathSegments("v2/directions/foot-walking/geojson").build())
             .header("Authorization", apiKey)
@@ -89,27 +108,22 @@ class RouteSuggester(
             200 -> Unit
             401, 403 -> throw RouteException("The route service didn't accept your key. Check it in Settings.")
             429 -> throw RouteException("You've reached the route service's limit for now. Try again later.")
-            else -> throw RouteException("The route service couldn't find a loop here (error $code).")
+            else -> throw RouteException("$notFound (error $code).")
         }
         return try {
-            parse(Json.parseToJsonElement(text).jsonObject, visited)
+            parse(Json.parseToJsonElement(text).jsonObject)
         } catch (e: Exception) {
             throw RouteException("The route service sent an answer the app can't read.", e)
         }
     }
 
-    private fun parse(json: JsonObject, visited: VisitedGround): SuggestedRoute {
+    private fun parse(json: JsonObject): RouteLeg {
         val feature = json.getValue("features").jsonArray.first().jsonObject
         val points = feature.getValue("geometry").jsonObject.getValue("coordinates").jsonArray.map {
             LatLon(lat = it.jsonArray[1].jsonPrimitive.double, lon = it.jsonArray[0].jsonPrimitive.double)
         }
         require(points.size >= 2)
-        return SuggestedRoute(
-            points = points,
-            distanceM = points.zipWithNext { a, b -> distanceM(a, b) }.sum(),
-            ascentM = feature["properties"]?.jsonObject?.get("ascent")?.jsonPrimitive?.doubleOrNull,
-            newShare = visited.newShareOf(points),
-        )
+        return RouteLeg(points, feature["properties"]?.jsonObject?.get("ascent")?.jsonPrimitive?.doubleOrNull)
     }
 }
 

@@ -13,10 +13,14 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -67,6 +71,7 @@ class RecordRunTest {
         )
         locations.setTestProviderEnabled(LocationManager.GPS_PROVIDER, true)
         app.store.list().forEach { app.store.delete(it.id) }
+        app.routes.list().forEach { app.routes.delete(it.id) }
     }
 
     @After fun realGps() {
@@ -185,9 +190,39 @@ class RecordRunTest {
 
         compose.onNodeWithText("Routes").performClick()
         waitFor("Find new routes")
+        drawARoute()
+        compose.onNodeWithText("Find").performClick()
         compose.onNodeWithText("Open Settings").performClick()
         waitFor("Kilometres")
-        screenshot("6-settings")
+        screenshot("7-settings")
+    }
+
+    /** Without a route key, so the lines are straight and no server is involved. */
+    private fun drawARoute() {
+        compose.onNodeWithText("Draw").performClick()
+        letAppRun(8000)
+        val map = compose.onNodeWithTag("draw-map")
+        for (across in listOf(0.3f, 0.7f)) {
+            map.performTouchInput { click(percentOffset(across, 0.4f)) }
+            letAppRun(1500)
+        }
+        screenshot("6-draw")
+        // The buttons only work once there's a route.
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Route name").performTextInput("Test loop")
+        compose.onNodeWithText("Save route").performClick()
+        compose.waitUntil(15_000) { app.routes.list().isNotEmpty() }
+        val route = app.routes.list().single()
+        assertEquals("Test loop", route.name)
+        assertEquals(2, route.points.size)
+        assertTrue("The route is ${route.distanceM} m long", route.distanceM in 50.0..2000.0)
+
+        compose.onNodeWithText("Saved").performClick()
+        waitFor("Test loop")
+        compose.onNodeWithText("Run").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Following a", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Clear").performClick()
+        compose.onNodeWithText("Routes").performClick()
     }
 
     /** With a stand-in for Anthropic's server, so this costs nothing but still runs its library on Android. */

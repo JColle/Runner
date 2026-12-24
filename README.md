@@ -5,7 +5,8 @@ A personal Android app for tracking runs, in place of Strava.
 - Records runs with GPS, also while the screen is off, and draws them on a map
 - Keeps a history with a map of each run, pace and elevation charts, splits, heart rate zones, best times and weekly totals
 - Suggests loops of a chosen length from where you are, with ground you haven't run before first
-- Follows a suggested route or an old run, and buzzes when you leave it
+- Lets you draw your own routes on the map, along streets and paths, and save them
+- Follows a suggested, drawn or saved route, or an old run, and buzzes when you leave it
 - Gives feedback on runs and plans your week with Claude, based on your runs, gym work and details (needs an Anthropic API key)
 - Shows your Hevy workouts with weekly volume (needs a Hevy Pro API key)
 - Shows steps, and meals from MyFitnessPal, through Android's Health Connect

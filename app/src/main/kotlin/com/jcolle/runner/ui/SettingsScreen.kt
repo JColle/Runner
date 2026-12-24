@@ -86,8 +86,8 @@ fun SettingsScreen(model: AppViewModel, onClose: () -> Unit) {
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
-        Text("Route suggestions", style = MaterialTheme.typography.titleMedium)
-        Text("Create a free HeiGIT account, copy the key from its dashboard, and paste it here. When you ask for routes, your current position is sent to openrouteservice. Your runs are kept on this phone, and in its Android backup if you have that on.")
+        Text("Routes", style = MaterialTheme.typography.titleMedium)
+        Text("Create a free HeiGIT account, copy the key from its dashboard, and paste it here. When you ask for routes, your current position is sent to openrouteservice, and so are the points you tap when you draw one along paths. Your runs and saved routes are kept on this phone, and in its Android backup if you have that on.")
         TextButton(onClick = { links.openUri("https://account.heigit.org/signup") }) { Text("Get a free key") }
         OutlinedTextField(
             value = key,
