@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -24,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,13 +47,17 @@ fun RoutesScreen(model: AppViewModel, onOpenSettings: () -> Unit, onRunRoute: ()
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenHeader("New routes", onOpenSettings)
+        ScreenHeader("Routes", onOpenSettings)
         if (key.isBlank()) {
-            Text("Suggestions come from openrouteservice, which is free but needs its own key. Add yours in Settings to start.")
-            Button(onClick = onOpenSettings) { Text("Open Settings") }
+            Panel("Find new routes") {
+                Text("Suggestions come from openrouteservice, which is free but needs its own key. Add yours in Settings to start.")
+                Button(onClick = onOpenSettings) { Text("Open Settings") }
+            }
+            Text("You can also open any run on Home and tap \"Run this route again\".", color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
-        Text("Loops from where you are now, about ${length.roundToInt()} ${unit.label} long. Ground you haven't run before comes first.")
+        Text("${length.roundToInt()} ${unit.label} loop", style = MaterialTheme.typography.titleLarge)
+        Text("Starts from where you are now. Ground you haven't run before comes first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Slider(value = length, onValueChange = { length = it }, valueRange = 1f..30f, steps = 28)
         Button(
             onClick = {
@@ -73,7 +79,7 @@ fun RoutesScreen(model: AppViewModel, onOpenSettings: () -> Unit, onRunRoute: ()
             }
             val climb = route.ascentM?.let { " · ${unit.elevation(it)} climb" }.orEmpty()
             Text("${(route.newShare * 100).roundToInt()}% new to you$climb")
-            TrackMap(track = emptyList(), planned = route.points, modifier = Modifier.fillMaxWidth().weight(1f))
+            TrackMap(track = emptyList(), planned = route.points, modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)))
             Button(
                 onClick = {
                     model.plan(route)

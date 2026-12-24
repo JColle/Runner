@@ -23,8 +23,10 @@ import androidx.core.content.ContextCompat
 import com.jcolle.runner.core.GpsFix
 import com.jcolle.runner.core.LatLon
 import com.jcolle.runner.core.RecorderState
+import com.jcolle.runner.core.RouteTracker
 import com.jcolle.runner.core.Run
 import com.jcolle.runner.core.RunRecorder
+import com.jcolle.runner.core.SuggestedRoute
 import com.jcolle.runner.core.formatDuration
 import com.jcolle.runner.core.toLatLon
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +46,8 @@ data class LiveRun(
     val segments: List<List<LatLon>> = emptyList(),
     /** False until the phone has a position good enough to record. */
     val hasFix: Boolean = false,
+    /** How far away the planned route is, once that's far enough to matter. */
+    val offRouteM: Double? = null,
 )
 
 /** What happened when the last run ended. [run] is null when it was too short to save. */
@@ -61,6 +65,9 @@ class RecordingService : Service(), LocationListener {
     private var wakeLock: PowerManager.WakeLock? = null
     private var segments = listOf<List<LatLon>>()
     private var hasFix = false
+    private var followed: SuggestedRoute? = null
+    private var tracker: RouteTracker? = null
+    private var offRouteM: Double? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -123,6 +130,7 @@ class RecordingService : Service(), LocationListener {
 
     private fun stopEverything() {
         locationManager.removeUpdates(this)
+        getSystemService(NotificationManager::class.java).cancel(OFF_ROUTE_ID)
         _live.value = LiveRun()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -138,6 +146,7 @@ class RecordingService : Service(), LocationListener {
         )
         hasFix = fix.accuracyM <= GOOD_ACCURACY_M
         val point = recorder.onFix(fix) ?: return
+        checkRoute(point.toLatLon())
         segments = segments.dropLast(1) + listOf(segments.last() + point.toLatLon())
         try {
             store.appendToJournal(point)
@@ -146,6 +155,40 @@ class RecordingService : Service(), LocationListener {
         }
         publish()
     }
+
+    private fun checkRoute(position: LatLon) {
+        val planned = (application as RunnerApp).plannedRoute.value
+        if (planned !== followed) {
+            followed = planned
+            tracker = planned?.let { RouteTracker(it.points) }
+        }
+        val status = tracker?.onPosition(position)
+        offRouteM = status?.takeIf { it.offRoute }?.awayM
+        val manager = getSystemService(NotificationManager::class.java)
+        if (offRouteM == null) {
+            manager.cancel(OFF_ROUTE_ID)
+        } else if (status?.justLeft == true) {
+            // A notification of its own, so the phone buzzes in a pocket with the screen off.
+            manager.createNotificationChannel(
+                NotificationChannel(OFF_ROUTE_CHANNEL, "Leaving a route", NotificationManager.IMPORTANCE_HIGH)
+                    .apply { enableVibration(true) },
+            )
+            manager.notify(
+                OFF_ROUTE_ID,
+                NotificationCompat.Builder(this, OFF_ROUTE_CHANNEL)
+                    .setSmallIcon(R.drawable.ic_run)
+                    .setContentTitle("You've left the route")
+                    .setContentText("Open the map to find your way back.")
+                    .setContentIntent(openApp())
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        }
+    }
+
+    private fun openApp() = PendingIntent.getActivity(
+        this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+    )
 
     override fun onProviderDisabled(provider: String) {
         hasFix = false
@@ -164,6 +207,7 @@ class RecordingService : Service(), LocationListener {
             currentPaceMsPerM = recorder.currentPaceMsPerM(System.currentTimeMillis()),
             segments = segments,
             hasFix = hasFix,
+            offRouteM = offRouteM.takeIf { (application as RunnerApp).plannedRoute.value != null },
         )
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
     }
@@ -173,14 +217,11 @@ class RecordingService : Service(), LocationListener {
             NotificationChannel(CHANNEL, "Recording a run", NotificationManager.IMPORTANCE_LOW),
         )
         val unit = (application as RunnerApp).settings.unit.value
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
-        )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_run)
             .setContentTitle(if (recorder.state == RecorderState.PAUSED) "Run paused" else "Recording your run")
             .setContentText("${unit.distance(recorder.distanceM)} · ${formatDuration(recorder.durationMs)}")
-            .setContentIntent(open)
+            .setContentIntent(openApp())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -199,6 +240,8 @@ class RecordingService : Service(), LocationListener {
         private const val TAG = "RecordingService"
         private const val CHANNEL = "recording"
         private const val NOTIFICATION_ID = 1
+        private const val OFF_ROUTE_CHANNEL = "off_route"
+        private const val OFF_ROUTE_ID = 2
         private const val GOOD_ACCURACY_M = 30f
         private const val ACTION_START = "start"
         private const val ACTION_PAUSE = "pause"

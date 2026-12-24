@@ -10,6 +10,12 @@ import androidx.core.content.getSystemService
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.jcolle.runner.core.Analysis
+import com.jcolle.runner.core.Coach
+import com.jcolle.runner.core.CoachContext
+import com.jcolle.runner.core.CoachException
+import com.jcolle.runner.core.CoachStore
+import com.jcolle.runner.core.Effort
 import com.jcolle.runner.core.GymWorkout
 import com.jcolle.runner.core.HevyClient
 import com.jcolle.runner.core.HevyException
@@ -18,6 +24,7 @@ import com.jcolle.runner.core.RecorderState
 import com.jcolle.runner.core.RouteException
 import com.jcolle.runner.core.RouteSuggester
 import com.jcolle.runner.core.Run
+import com.jcolle.runner.core.RunReview
 import com.jcolle.runner.core.RunSource
 import com.jcolle.runner.core.RunSummary
 import com.jcolle.runner.core.SuggestedRoute
@@ -25,10 +32,12 @@ import com.jcolle.runner.core.TrackFileException
 import com.jcolle.runner.core.TrackFileParser
 import com.jcolle.runner.core.VisitedGround
 import com.jcolle.runner.core.toLatLon
+import com.jcolle.runner.ui.RouteImages
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -36,6 +45,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.random.Random
@@ -58,6 +68,17 @@ data class HealthState(
     val error: String? = null,
 )
 
+/** The coach's word on the open run. */
+data class ReviewState(val review: RunReview? = null, val loading: Boolean = false, val error: String? = null)
+
+data class PlanState(val saved: CoachStore.SavedPlan? = null, val loading: Boolean = false, val error: String? = null)
+
+/** The fastest time over a distance, and the run it came from. */
+data class Best(val effort: Effort, val timeMs: Long, val run: RunSummary)
+
+/** The run's line on the map, with a gap wherever it was paused. */
+fun Run.parts(): List<List<LatLon>> = points.groupBy { it.segment }.values.map { part -> part.map { it.toLatLon() } }
+
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as RunnerApp
     private val store = app.store
@@ -72,15 +93,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _search = MutableStateFlow(RouteSearch())
     val search: StateFlow<RouteSearch> = _search
 
-    /** The route to show on the recording map. */
-    private val _plannedRoute = MutableStateFlow<SuggestedRoute?>(null)
-    val plannedRoute: StateFlow<SuggestedRoute?> = _plannedRoute
+    val plannedRoute: StateFlow<SuggestedRoute?> = app.plannedRoute
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
 
     private val _gym = MutableStateFlow(GymState())
     val gym: StateFlow<GymState> = _gym
+
+    private val _review = MutableStateFlow(ReviewState())
+    val review: StateFlow<ReviewState> = _review
+
+    /** Runs the coach is looking at now, so that closing and opening one doesn't pay for a second answer. */
+    private val reviewing = mutableSetOf<String>()
+
+    private val _plan = MutableStateFlow(PlanState())
+    val plan: StateFlow<PlanState> = _plan
+
+    private val _bests = MutableStateFlow<List<Best>>(emptyList())
+    val bests: StateFlow<List<Best>> = _bests
+    private val effortsByRun = mutableMapOf<String, Map<Effort, Long>>()
 
     val healthData = HealthData(application)
     private val _health = MutableStateFlow(HealthState())
@@ -104,8 +136,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (run == null) {
                     _message.value = finished.error ?: "That run was too short to save."
                 } else {
-                    _plannedRoute.value = null
-                    _openRun.value = run
+                    app.plannedRoute.value = null
+                    show(run)
                     refresh()
                 }
             }
@@ -162,7 +194,81 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun open(id: String) = viewModelScope.launch {
         val run = withContext(Dispatchers.IO) { runCatching { store.load(id) }.getOrNull() }
-        if (run == null) _message.value = "That run couldn't be opened." else _openRun.value = run
+        if (run == null) _message.value = "That run couldn't be opened." else show(run)
+    }
+
+    private suspend fun show(run: Run) {
+        val id = run.summary.id
+        _review.value = ReviewState(withContext(Dispatchers.IO) { app.coach.review(id) }, loading = id in reviewing)
+        _openRun.value = run
+    }
+
+    suspend fun track(id: String): List<List<LatLon>> = withContext(Dispatchers.IO) {
+        runCatching { store.load(id) }.getOrNull()?.parts() ?: emptyList()
+    }
+
+    /** Puts an old run on the recording map as the route to follow. */
+    fun runAgain(run: Run) =
+        plan(SuggestedRoute(run.points.map { it.toLatLon() }, run.summary.distanceM, run.summary.ascentM, newShare = 0.0))
+
+    fun loadCoach() = viewModelScope.launch {
+        val saved = withContext(Dispatchers.IO) { app.coach.plan() }
+        _plan.update { if (it.loading || it.saved != null) it else it.copy(saved = saved) }
+        val runs = _runs.value
+        _bests.value = withContext(Dispatchers.Default) {
+            val efforts = runs.associateWith { run ->
+                synchronized(effortsByRun) { effortsByRun[run.id] }
+                    ?: runCatching { store.load(run.id) }.getOrNull()?.let { Analysis.bestEfforts(it.points) }.orEmpty()
+                        .also { synchronized(effortsByRun) { effortsByRun[run.id] = it } }
+            }
+            Effort.entries.mapNotNull { effort ->
+                efforts.mapNotNull { (run, times) -> times[effort]?.let { Best(effort, it, run) } }.minByOrNull { it.timeMs }
+            }
+        }
+    }
+
+    fun askForReview(run: Run) {
+        if (!reviewing.add(run.summary.id)) return
+        _review.value = ReviewState(loading = true)
+        viewModelScope.launch {
+            val answer = ask { coach, context ->
+                coach.review(context, run).also { app.coach.saveReview(run.summary.id, it) }
+            }
+            reviewing -= run.summary.id
+            // The answer is saved either way, but another run may be open by now.
+            if (_openRun.value?.summary?.id == run.summary.id) {
+                _review.value = ReviewState(answer.getOrNull(), error = answer.exceptionOrNull()?.message)
+            }
+        }
+    }
+
+    fun askForPlan() {
+        if (_plan.value.loading) return
+        _plan.value = _plan.value.copy(loading = true, error = null)
+        viewModelScope.launch {
+            val answer = ask { coach, context ->
+                CoachStore.SavedPlan(System.currentTimeMillis(), coach.plan(context)).also(app.coach::savePlan)
+            }
+            _plan.value = PlanState(answer.getOrNull() ?: _plan.value.saved, error = answer.exceptionOrNull()?.message)
+        }
+    }
+
+    /** Failures come back with a message that can be shown. */
+    private suspend fun <T> ask(question: (Coach, CoachContext) -> T): Result<T> = withContext(Dispatchers.IO) {
+        try {
+            val context = CoachContext(
+                settings.profile.value, store.list(), app.gym.workouts(), settings.unit.value, LocalDate.now(), ZoneId.systemDefault(),
+            )
+            Result.success(Coach(settings.coachKey.value, app.coachUrl).use { question(it, context) })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: CoachException) {
+            Log.w("AppViewModel", "The coach didn't answer", e)
+            Result.failure(e)
+        } catch (e: Exception) {
+            Log.w("AppViewModel", "The coach failed", e)
+            Result.failure(CoachException("Something went wrong while asking the coach.", e))
+        }
     }
 
     fun closeRun() {
@@ -170,7 +276,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun delete(id: String) = viewModelScope.launch {
-        withContext(Dispatchers.IO) { store.delete(id) }
+        withContext(Dispatchers.IO) {
+            store.delete(id)
+            app.coach.deleteReview(id)
+            RouteImages.delete(app, id)
+        }
         _openRun.value = null
         refresh()
     }
@@ -272,7 +382,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun plan(route: SuggestedRoute?) {
-        _plannedRoute.value = route
+        app.plannedRoute.value = route
     }
 
     fun show(message: String) {

@@ -1,28 +1,24 @@
 package com.jcolle.runner
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,49 +27,51 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.jcolle.runner.ui.GymScreen
-import com.jcolle.runner.ui.HealthScreen
+import com.jcolle.runner.core.RecorderState
+import com.jcolle.runner.ui.CoachScreen
+import com.jcolle.runner.ui.HomeScreen
 import com.jcolle.runner.ui.RecordScreen
 import com.jcolle.runner.ui.RoutesScreen
 import com.jcolle.runner.ui.RunDetailScreen
-import com.jcolle.runner.ui.RunsScreen
+import com.jcolle.runner.ui.RunnerTheme
 import com.jcolle.runner.ui.SettingsScreen
+import com.jcolle.runner.ui.TrainingScreen
+import com.jcolle.runner.ui.isDark
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         setContent {
-            RunnerTheme { RunnerScreen() }
+            val model: AppViewModel = viewModel()
+            val dark = model.settings.look.collectAsStateWithLifecycle().value.isDark()
+            // The icons in the phone's own bars have to stand out against the app, not the phone's theme.
+            LaunchedEffect(dark) {
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+            }
+            RunnerTheme(dark) { RunnerScreen(model) }
         }
     }
 }
 
-@Composable
-fun RunnerTheme(content: @Composable () -> Unit) {
-    val colors = if (isSystemInDarkTheme()) {
-        darkColorScheme(primary = Color(0xFFFF8A65), onPrimary = Color(0xFF3B0A00), secondaryContainer = Color(0xFF5D2A1B))
-    } else {
-        lightColorScheme(primary = Color(0xFFB93A14), onPrimary = Color.White, secondaryContainer = Color(0xFFFFDBCF))
-    }
-    MaterialTheme(colorScheme = colors, content = content)
-}
-
-private enum class Tab(val label: String, val icon: ImageVector) {
-    RECORD("Record", Icons.Filled.PlayArrow),
-    RUNS("Runs", Icons.AutoMirrored.Filled.List),
-    GYM("Gym", Icons.Filled.Favorite),
-    HEALTH("Health", Icons.Filled.DateRange),
+private enum class Tab(val label: String, val icon: ImageVector? = null, val drawable: Int = 0) {
+    HOME("Home", Icons.Filled.Home),
     ROUTES("Routes", Icons.Filled.Place),
+    RECORD("Record", drawable = R.drawable.ic_run),
+    TRAINING("Training", drawable = R.drawable.ic_gym),
+    COACH("Coach", Icons.Filled.Star),
 }
 
 @Composable
-private fun RunnerScreen(model: AppViewModel = viewModel()) {
-    var tab by rememberSaveable { mutableStateOf(Tab.RECORD) }
+private fun RunnerScreen(model: AppViewModel) {
+    // Opening the app in the middle of a run goes straight to it.
+    var tab by rememberSaveable {
+        mutableStateOf(if (RecordingService.live.value.state == RecorderState.IDLE) Tab.HOME else Tab.RECORD)
+    }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val openSettings = { showSettings = true }
     val openRun by model.openRun.collectAsStateWithLifecycle()
@@ -99,7 +97,10 @@ private fun RunnerScreen(model: AppViewModel = viewModel()) {
                             showSettings = false
                             tab = item
                         },
-                        icon = { Icon(item.icon, contentDescription = null) },
+                        icon = {
+                            item.icon?.let { Icon(it, contentDescription = null) }
+                                ?: Icon(painterResource(item.drawable), contentDescription = null)
+                        },
                         label = { Text(item.label) },
                     )
                 }
@@ -110,12 +111,12 @@ private fun RunnerScreen(model: AppViewModel = viewModel()) {
             val run = openRun
             when {
                 showSettings -> SettingsScreen(model) { showSettings = false }
-                run != null -> RunDetailScreen(model, run)
+                run != null -> RunDetailScreen(model, run, openSettings) { tab = Tab.RECORD }
+                tab == Tab.HOME -> HomeScreen(model, openSettings) { tab = Tab.RECORD }
+                tab == Tab.ROUTES -> RoutesScreen(model, openSettings) { tab = Tab.RECORD }
                 tab == Tab.RECORD -> RecordScreen(model)
-                tab == Tab.RUNS -> RunsScreen(model, openSettings)
-                tab == Tab.GYM -> GymScreen(model, openSettings)
-                tab == Tab.HEALTH -> HealthScreen(model, openSettings)
-                else -> RoutesScreen(model, openSettings) { tab = Tab.RECORD }
+                tab == Tab.TRAINING -> TrainingScreen(model, openSettings)
+                else -> CoachScreen(model, openSettings)
             }
         }
     }

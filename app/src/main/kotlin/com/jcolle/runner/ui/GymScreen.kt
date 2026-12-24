@@ -1,6 +1,5 @@
 package com.jcolle.runner.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,17 +8,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,7 +36,7 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 
 @Composable
-fun GymScreen(model: AppViewModel, onOpenSettings: () -> Unit) {
+fun GymScreen(model: AppViewModel, onOpenSettings: () -> Unit, header: @Composable () -> Unit) {
     val gym by model.gym.collectAsStateWithLifecycle()
     val key by model.settings.hevyKey.collectAsStateWithLifecycle()
     val weightUnit by model.settings.weightUnit.collectAsStateWithLifecycle()
@@ -43,18 +44,10 @@ fun GymScreen(model: AppViewModel, onOpenSettings: () -> Unit) {
     LaunchedEffect(Unit) { model.syncGym() }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            ScreenHeader("Your gym workouts", onOpenSettings) {
-                if (key.isNotBlank()) {
-                    OutlinedButton(onClick = model::syncGym, enabled = !gym.syncing) {
-                        Text(if (gym.syncing) "Syncing…" else "Sync")
-                    }
-                }
-            }
-        }
+        item(key = "header") { header() }
         if (key.isBlank()) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Panel("Your gym workouts") {
                     Text("Add your Hevy key in Settings to bring in your workouts.")
                     Button(onClick = onOpenSettings) { Text("Open Settings") }
                 }
@@ -64,22 +57,34 @@ fun GymScreen(model: AppViewModel, onOpenSettings: () -> Unit) {
         if (gym.workouts.isNotEmpty()) {
             item {
                 val weeks = gymWeeks(gym.workouts, LocalDate.now(), ZoneId.systemDefault())
-                Card {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row {
-                            Stat("Lifted this week", weightUnit.total(weeks.last().volumeKg), Modifier.weight(1f))
-                            Stat("Workouts", weeks.last().workouts.toString(), Modifier.weight(1f))
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("This week", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        TextButton(onClick = model::syncGym, enabled = !gym.syncing) {
+                            Text(if (gym.syncing) "Syncing…" else "Sync")
                         }
-                        Bars(
-                            weeks.map { it.volumeKg },
-                            "Last ${weeks.size} weeks",
-                            "Weight lifted in the last ${weeks.size} weeks: " + weeks.joinToString { weightUnit.total(it.volumeKg) },
-                        )
+                    }
+                    Row {
+                        Stat("Lifted", weightUnit.total(weeks.last().volumeKg), Modifier.weight(1f))
+                        Stat("Workouts", weeks.last().workouts.toString(), Modifier.weight(1f))
+                    }
+                    Bars(
+                        weeks.map { it.volumeKg },
+                        "Last ${weeks.size} weeks",
+                        "Weight lifted in the last ${weeks.size} weeks: " + weeks.joinToString { weightUnit.total(it.volumeKg) },
+                    )
+                }
+            }
+        } else if (key.isNotBlank()) {
+            item {
+                Column {
+                    if (gym.syncing) Text("Syncing with Hevy…")
+                    else {
+                        if (gym.error == null) Text("No workouts in Hevy yet.")
+                        TextButton(onClick = model::syncGym) { Text("Sync again") }
                     }
                 }
             }
-        } else if (key.isNotBlank() && !gym.syncing && gym.error == null) {
-            item { Text("No workouts in Hevy yet.") }
         }
         items(gym.workouts, key = { it.id }) { WorkoutCard(it, weightUnit, distanceUnit) }
     }
@@ -88,7 +93,7 @@ fun GymScreen(model: AppViewModel, onOpenSettings: () -> Unit) {
 @Composable
 private fun WorkoutCard(workout: GymWorkout, weightUnit: WeightUnit, distanceUnit: DistanceUnit) {
     var open by rememberSaveable(workout.id) { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth().clickable { open = !open }) {
+    Card(onClick = { open = !open }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(workout.title, style = MaterialTheme.typography.titleMedium)
             Text(formatDate(workout.startMs), style = MaterialTheme.typography.bodySmall)

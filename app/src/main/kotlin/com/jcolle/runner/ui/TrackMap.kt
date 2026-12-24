@@ -3,6 +3,8 @@ package com.jcolle.runner.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -11,7 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -42,13 +46,16 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 /** Map data comes from OpenStreetMap, served by OpenFreeMap, which needs no account or key. */
-private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
-private const val TRACK = "track"
+internal const val MAP_STYLE = "https://tiles.openfreemap.org/styles/dark"
+internal const val TRACK = "track"
+internal const val TRACK_COLOR = "#FF6B3D"
+private const val PLANNED_COLOR = "#5B9BFF"
 private const val PLANNED = "planned"
 private const val FOLLOW_ZOOM = 16.0
+private const val MIN_SPAN = 0.002
 
 /**
- * A map with the [track] in orange and a [planned] route in blue under it. With [followMe] it
+ * A dark map with the [track] in orange and a [planned] route in blue under it. With [followMe] it
  * stays on the phone's position until the user drags the map, and goes back to it when [recentre]
  * changes. Otherwise it zooms to fit whatever lines it has.
  */
@@ -60,6 +67,10 @@ fun TrackMap(
     followMe: Boolean = false,
     recentre: Int = 0,
 ) {
+    if (LocalInspectionMode.current) {
+        Box(modifier.background(ComposeColor(0xFF17181C)))
+        return
+    }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember {
@@ -82,11 +93,11 @@ fun TrackMap(
         lifecycle.addObserver(observer)
         mapView.getMapAsync { map ->
             map.setStyle(
-                Style.Builder().fromUri(STYLE_URL)
+                Style.Builder().fromUri(MAP_STYLE)
                     .withSource(GeoJsonSource(PLANNED))
                     .withSource(GeoJsonSource(TRACK))
-                    .withLayer(line(PLANNED, "#2F6FED", 6f))
-                    .withLayer(line(TRACK, "#E4572E", 5f)),
+                    .withLayer(line(PLANNED, PLANNED_COLOR, 6f))
+                    .withLayer(line(TRACK, TRACK_COLOR, 5f)),
             ) { style -> ready = map to style }
         }
         onDispose {
@@ -117,23 +128,34 @@ fun TrackMap(
     }
 }
 
-private fun line(id: String, color: String, width: Float) = LineLayer("$id-line", id).withProperties(
+internal fun line(id: String, color: String, width: Float) = LineLayer("$id-line", id).withProperties(
     lineColor(Color.parseColor(color)),
     lineWidth(width),
     lineCap(Property.LINE_CAP_ROUND),
     lineJoin(Property.LINE_JOIN_ROUND),
 )
 
-private fun lines(parts: List<List<LatLon>>): FeatureCollection = FeatureCollection.fromFeatures(
+internal fun lines(parts: List<List<LatLon>>): FeatureCollection = FeatureCollection.fromFeatures(
     parts.filter { it.size >= 2 }.map { part ->
         Feature.fromGeometry(LineString.fromLngLats(part.map { Point.fromLngLat(it.lon, it.lat) }))
     },
 )
 
+/** The smallest box around [points], but never so small that the map would zoom in to a doorstep. */
+internal fun boundsOf(points: List<LatLon>): LatLngBounds? {
+    if (points.size < 2) return null
+    val box = LatLngBounds.Builder().includes(points.map { LatLng(it.lat, it.lon) }).build()
+    val middle = box.center
+    return LatLngBounds.Builder()
+        .include(box.northEast)
+        .include(box.southWest)
+        .include(LatLng(middle.latitude + MIN_SPAN / 2, middle.longitude + MIN_SPAN / 2))
+        .include(LatLng(middle.latitude - MIN_SPAN / 2, middle.longitude - MIN_SPAN / 2))
+        .build()
+}
+
 private fun fit(map: MapLibreMap, points: List<LatLon>) {
-    if (points.size < 2) return
-    val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.lat, it.lon) }).build()
-    map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 80))
+    boundsOf(points)?.let { map.moveCamera(CameraUpdateFactory.newLatLngBounds(it, 80)) }
 }
 
 @SuppressLint("MissingPermission")
@@ -141,9 +163,9 @@ private suspend fun follow(map: MapLibreMap, style: Style, context: Context) {
     val component = map.locationComponent
     if (!component.isLocationComponentActivated) {
         val look = LocationComponentOptions.builder(context)
-            .foregroundTintColor(Color.parseColor("#2F6FED"))
+            .foregroundTintColor(Color.parseColor(PLANNED_COLOR))
             .backgroundTintColor(Color.WHITE)
-            .accuracyColor(Color.parseColor("#2F6FED"))
+            .accuracyColor(Color.parseColor(PLANNED_COLOR))
             .build()
         component.activateLocationComponent(
             LocationComponentActivationOptions.builder(context, style).locationComponentOptions(look).build(),

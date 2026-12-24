@@ -12,8 +12,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -83,37 +87,38 @@ fun RecordScreen(model: AppViewModel) {
             planned?.let { route ->
                 Card(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
                     Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Following a ${unit.distance(route.distanceM)} route")
+                        val away = live.offRouteM
+                        if (away == null) {
+                            Text("Following a ${unit.distance(route.distanceM)} route", Modifier.weight(1f, fill = false))
+                        } else {
+                            Text(
+                                "Off the route. It's ${if (away < 1000) unit.elevation(away) else unit.distance(away)} away.",
+                                Modifier.weight(1f, fill = false),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         TextButton(onClick = { model.plan(null) }) { Text("Clear") }
                     }
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
             if (live.state != RecorderState.IDLE) LiveStats(live, unit)
-            when (live.state) {
-                RecorderState.IDLE -> Button(
-                    onClick = {
+            Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                when (live.state) {
+                    RecorderState.IDLE -> RoundButton("Start") {
                         if (hasPreciseLocation(context)) RecordingService.start(context)
                         else askPermission.launch(wantedPermissions())
-                    },
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                ) { Text("Start run") }
-
-                RecorderState.RECORDING -> Button(
-                    onClick = { RecordingService.pause(context) },
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                ) { Text("Pause") }
-
-                RecorderState.PAUSED -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(
-                        onClick = { confirmFinish = true },
-                        modifier = Modifier.weight(1f).height(56.dp),
-                    ) { Text("Finish") }
-                    Button(
-                        onClick = { RecordingService.resume(context) },
-                        modifier = Modifier.weight(1f).height(56.dp),
-                    ) { Text("Resume") }
+                    }
+                    RecorderState.RECORDING -> RoundButton("Pause") { RecordingService.pause(context) }
+                    RecorderState.PAUSED -> {
+                        RoundButton("Finish", main = false) { confirmFinish = true }
+                        RoundButton("Resume") { RecordingService.resume(context) }
+                    }
                 }
             }
         }
@@ -143,29 +148,27 @@ private fun wantedPermissions() = buildList {
 }.toTypedArray()
 
 @Composable
+private fun RoundButton(label: String, main: Boolean = true, onClick: () -> Unit) {
+    val modifier = Modifier.size(96.dp)
+    val text = @Composable { Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false) }
+    if (main) Button(onClick, modifier, shape = CircleShape, contentPadding = PaddingValues(0.dp)) { text() }
+    else OutlinedButton(onClick, modifier, shape = CircleShape, contentPadding = PaddingValues(0.dp)) { text() }
+}
+
+@Composable
 private fun LiveStats(live: LiveRun, unit: DistanceUnit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (live.state == RecorderState.PAUSED) {
             Text("Paused", color = MaterialTheme.colorScheme.primary)
         } else if (!live.hasFix) {
             Text("Waiting for GPS. This is quicker outside.", color = MaterialTheme.colorScheme.primary)
         }
-        Row(Modifier.fillMaxWidth()) {
-            Stat("Distance", unit.distance(live.distanceM), Modifier.weight(1f))
-            Stat("Time", formatDuration(live.durationMs), Modifier.weight(1f))
-        }
+        Text(formatDuration(live.durationMs), fontSize = 64.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth()) {
             val now = live.currentPaceMsPerM.takeIf { live.state == RecorderState.RECORDING }
+            Stat("Distance", unit.distance(live.distanceM), Modifier.weight(1f))
             Stat("Pace now", unit.pace(now), Modifier.weight(1f))
             Stat("Average pace", unit.pace(paceMsPerM(live.distanceM, live.durationMs)), Modifier.weight(1f))
         }
-    }
-}
-
-@Composable
-fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        Text(value, style = MaterialTheme.typography.headlineSmall)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

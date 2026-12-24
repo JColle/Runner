@@ -2,6 +2,8 @@ package com.jcolle.runner
 
 import android.Manifest
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.RectF
 import android.location.Location
 import android.location.LocationManager
@@ -10,17 +12,22 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.jcolle.runner.core.RunSource
+import com.jcolle.runner.ui.RouteImages
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
@@ -127,7 +134,9 @@ class RecordRunTest {
     }
 
     @Test fun recordsPausesAndSavesARun() {
-        compose.onNodeWithText("Start run").performClick()
+        compose.onNodeWithText("Record").performClick()
+        waitFor("Start")
+        compose.onNodeWithText("Start").performClick()
         waitFor("Pause")
         for (i in 0..20) moveTo(i * 4.0)
         assertMapShowsTheRun()
@@ -152,12 +161,15 @@ class RecordRunTest {
         assertEquals(RunSource.GPS, run.source)
         assertEquals(100.0, run.distanceM, 6.0)
 
-        compose.onNodeWithText("Runs").performClick()
-        waitFor("Your runs")
-        compose.onNode(hasText("Last 8 weeks")).assertIsDisplayed()
-        screenshot("3-runs")
+        askTheCoach(run.id)
 
-        compose.onNodeWithText("Gym").performClick()
+        compose.onNodeWithText("Home").performClick()
+        waitFor("This week")
+        compose.onNodeWithText("Last 8 weeks").assertIsDisplayed()
+        assertMapPictureWasMade(run.id)
+        screenshot("4-home")
+
+        compose.onNodeWithText("Training").performClick()
         waitFor("Your gym workouts")
         compose.onNodeWithText("Open Settings").assertIsDisplayed()
 
@@ -167,10 +179,50 @@ class RecordRunTest {
         waitFor("Eaten today")
         compose.onNodeWithText("Allow access").assertDoesNotExist()
 
+        compose.onNodeWithText("Coach").performClick()
+        waitFor("About you")
+        screenshot("5-coach")
+
         compose.onNodeWithText("Routes").performClick()
-        waitFor("New routes")
+        waitFor("Find new routes")
         compose.onNodeWithText("Open Settings").performClick()
         waitFor("Kilometres")
-        screenshot("4-settings")
+        screenshot("6-settings")
+    }
+
+    /** With a stand-in for Anthropic's server, so this costs nothing but still runs its library on Android. */
+    private fun askTheCoach(runId: String) {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setHeader("Content-Type", "application/json").setBody(
+                    """
+                    {"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-6","stop_reason":"end_turn",
+                     "stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1},
+                     "content":[{"type":"text","text":"{\"headline\":\"A steady run.\",\"went_well\":[\"Even pace\"],\"to_improve\":[\"Go longer\"],\"next_run\":\"Easy 3 km\"}"}]}
+                    """.trimIndent(),
+                ),
+            )
+            app.coachUrl = server.url("/").toString()
+            instrumentation.runOnMainSync { app.settings.setCoachKey("test-key") }
+            waitFor("Get feedback")
+            compose.onNodeWithText("Get feedback").performScrollTo().performClick()
+            waitFor("A steady run.")
+            screenshot("3-feedback")
+            assertEquals("Even pace", app.coach.review(runId)?.wentWell?.single())
+            val sent = server.takeRequest().body.readUtf8()
+            assertFalse("The coach was sent a position", "51.50" in sent)
+        }
+    }
+
+    /** The picture is only saved once the map's own data has loaded, so this also shows that its style works. */
+    private fun assertMapPictureWasMade(runId: String) {
+        val file = RouteImages.file(app, runId)
+        val deadline = SystemClock.elapsedRealtime() + 60_000
+        while (!file.exists() && SystemClock.elapsedRealtime() < deadline) letAppRun(500)
+        assertTrue("There's no map picture for the run", file.exists())
+        val picture = BitmapFactory.decodeFile(file.path)
+        val colours = (0 until picture.width step 5).flatMap { x -> (0 until picture.height step 5).map { y -> picture.getPixel(x, y) } }.toSet()
+        assertTrue("The map picture is almost blank: ${colours.size} colours", colours.size > 20)
+        assertTrue("The run isn't on the map picture", colours.any { Color.red(it) > 230 && Color.green(it) in 80..130 && Color.blue(it) < 90 })
     }
 }
