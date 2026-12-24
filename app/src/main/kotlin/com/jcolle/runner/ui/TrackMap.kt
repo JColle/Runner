@@ -45,8 +45,11 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
-/** Map data comes from OpenStreetMap, served by OpenFreeMap, which needs no account or key. */
-internal const val MAP_STYLE = "https://tiles.openfreemap.org/styles/dark"
+/**
+ * Map data comes from OpenStreetMap, served by OpenFreeMap, which needs no account or key. The
+ * style is OpenFreeMap's dark one, with streets, paths and parks made bright enough to run by.
+ */
+internal const val MAP_STYLE = "asset://map_dark.json"
 internal const val TRACK = "track"
 internal const val TRACK_COLOR = "#FF6B3D"
 private const val PLANNED_COLOR = "#5B9BFF"
